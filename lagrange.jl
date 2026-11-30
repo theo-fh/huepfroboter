@@ -6,7 +6,7 @@ Symbolics.@variables phi, z, b30, b20
 Symbolics.@variables phiP, zP, b30P, b20P
 Symbolics.@variables phiPP, zPP, b30PP, b20PP
 Symbolics.@variables M, F2_Bx, F2_Bz, F3_Bx, F3_Bz
-Symbolics.@variables L, l, l_C, d, d_x, d_z, a_z, a_x, b, b_x, b_z, l_F, gam_F, gam_D, gam_B, l_S4x, l_S4z, l_S2, gam_S2, m_1, m_2, m_3, m_4, J_1, J_2, J_3, l_0, k, g
+Symbolics.@variables L, l, l_S1, l_S3, l_C, d, d_x, d_z, a_z, a_x, b, b_x, b_z, l_F, gam_F, gam_D, gam_B, l_S4x, l_S4z, l_S2, gam_S2, m_1, m_2, m_3, m_4, J_1, J_2, J_3, l_0, k, g
 #=
 #Konstanten für Schwerpunkt-/Gelenkkoordinaten
 d = sqrt(d_x^2 + d_z^2)
@@ -17,15 +17,18 @@ l_F = sqrt(l^2 + d_x^2)
 gam_F = atan(d_x/l)
 =#
 
+#TODO: l/2 in l_S1 usw. ändern
 #potentielle Energie (Schwerkraft)
 V_1 = m_1*g*(z - l/2 * cos(phi))
 V_2 = m_2*g*(z - l*cos(phi) - l_S2 * cos(b20 + gam_S2))
 V_3 = m_3*g*(z - a_z - L/2 * cos(b30))
 V_4 = m_4*g*(z - l_S4z)
 
+#TODO: neue gleichung aus krügers email
 #potentielle Energie (Feder)
 V_F = 1/2 * k * (sqrt((l-l_C)^2 + d^2 - 2*(l-l_C)*d*cos(phi - b20 - gam_D)) - l_0)^2
 
+#TODO: l/2 in l_S1 usw. ändern
 #kinetische Energie
 T_1 = 1/2 * J_1*phiP^2 + 1/2 * m_1 * ((-l/2 * phiP * cos(phi))^2 + (zP + l/2 * phiP * sin(phi))^2)
 T_2 = 1/2 * J_2*b20P^2 + 1/2 * m_2 * ((-l * phiP * cos(phi) - l_S2 * b20P * cos(b20 + gam_S2))^2 + (zP + l * phiP * sin(phi) + l_S2 * b20P * sin(b20 + gam_S2))^2)
@@ -70,6 +73,7 @@ for i in 1:4
     dL_diff[i] = Symbolics.simplify(differenz)
 end
 
+#TODO: l/2 in l_S1 usw. ändern
 #Vektorfunktion f
 f_vektor = Vector{Any}(undef, length(q))
 f_vektor[1] = Symbolics.simplify(expand(dL_diff[1] - M - (J_1 + 0.25(l^2)*m_1 + (l^2)*m_2)*phiPP - (0.5l*m_1*sin(phi) + l*m_2*sin(phi))*zPP - b20PP*(cos(phi)*cos(b20 + gam_S2) + sin(b20 + gam_S2)*sin(phi))*l*l_S2*m_2))
@@ -77,6 +81,7 @@ f_vektor[2] = Symbolics.simplify(expand(dL_diff[2] - zPP * (m_1 + m_2 + m_3 + m_
 f_vektor[3] = Symbolics.simplify(expand(dL_diff[3] - (J_3 + 0.25(L^2)*m_3)*b30PP - 0.5L*zPP*m_3*sin(b30)))
 f_vektor[4] = Symbolics.simplify(expand(dL_diff[4] - zPP*l_S2*m_2*sin(b20 + gam_S2) - (cos(phi)*cos(b20 + gam_S2) + sin(b20 + gam_S2)*sin(phi))*l*l_S2*m_2*phiPP - b20PP*(J_2 + (l_S2^2)*m_2)))
 
+#TODO: l/2 in l_S1 usw. ändern
 #Massenmatrix
 M_q = Matrix{Any}(undef, length(q), length(q))
 M_q[1,1] = (J_1 + 0.25(l^2)*m_1 + (l^2)*m_2)
@@ -107,6 +112,7 @@ Q_ZB[4] = -F_Bz * b * sin(b20 + gam_B) + F_Bx * b * cos(b20 + gam_B)
 
 Symbolics.@variables F, z_S
 
+#TODO: l/2 in l_S1 usw. ändern
 #schwerpunkt des gesamtsystems → ableiten für Normalkraft am Fuß
 z_S = (1/(m_1 + m_2 + m_3 + m_4)) * (m_1 * (z - cos(phi) * l/2) + m_2 * (z - cos(phi) * l - cos(b20 + gam_S2) * l_S2) + m_3 * (z - a_z - cos(b30) * L/2) + m_4 * (z - l_S4z))
 z_SP = 0

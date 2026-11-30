@@ -1,9 +1,11 @@
 using JuMP, Ipopt
 using NLsolve
+using Plots
 
 include("lagrange.jl")
 
 # Konstanten bestimmen
+#TODO: auf schwerpunktlängen l_S1 usw. erweitern
 const_map = Dict(
     L => 0.6, l => 0.5, l_C => 0.1,
     d => 0.2, d_x => 0.15, d_z => 0.13,
@@ -16,6 +18,7 @@ const_map = Dict(
     l_0 => 0.25, k => 300.0, g => 9.81
 )
 
+#TODO: auf schwerpunktlängen l_S1 usw. erweitern
 # Aus const_map die reinen Float64-Werte ziehen
 ax_val    = const_map[a_x]
 az_val    = const_map[a_z]
@@ -188,7 +191,7 @@ for k in 1:N
     set_start_value(q[2, k], z_start)
     set_start_value(q[3, k], b30_start)
     set_start_value(q[4, k], b20_start)
-    set_start_value(M[k], 10.0)
+    set_start_value(M[k], 3.0)
 end
 
 #Startwerte für Koord. und Geschw. übergeben
@@ -215,14 +218,39 @@ for (con, viol) in sort(collect(report), by = x -> -x[2])[1:min(8, length(report
     println("Verletzung = ", viol, "  |  ", con)
 end
 
+
+#=
 println("q[:, 2]  = ", value.(q[:, 2]))
 println("qP[:, 2] = ", value.(qP[:, 2]))
 println("M[2]     = ", value(M[2]))
 println("F_Bx[2]  = ", value(F_Bx[2]))
 println("F_Bz[2]  = ", value(F_Bz[2]))
 println("F_norm[2]= ", value(F_norm[2]))
+=#
 
 optimal_M = value.(M)
 optimal_trajectory = value.(q)
+
+t = 0:dt:(N-1)*dt
+
+#Plotten: koordinaten
+p1 = plot(t, optimal_trajectory[1, :], label="q₁ (phi)", lw=2)
+plot!(p1, t, optimal_trajectory[2, :], label="q₂ (z)", lw=2)
+plot!(p1, t, optimal_trajectory[3, :], label="q₃ (b30)", lw=2)
+plot!(p1, t, optimal_trajectory[4, :], label="q₄ (b20)", lw=2)
+vline!(p1, [abflug_zeit], label="Abflug", ls=:dash, color=:black)
+ylabel!(p1, "Koordinaten [rad / m]")
+title!(p1, "Optimale Trajektorie")
+
+#Plotten: Drehmomentverlauf M
+p2 = plot(t, optimal_M, label="M", lw=2, color=:crimson)
+vline!(p2, [abflug_zeit], label="Abflug", ls=:dash, color=:black)
+xlabel!(p2, "Zeit t [s]")
+ylabel!(p2, "Drehmoment M [Nm]")
+title!(p2, "Momentenverlauf")
+
+# Beide Plots anzeigen
+plt = plot(p1, p2, layout=(2, 1), size=(800, 600))
+display(plt)
 
 println("\nProgrammende\n")
