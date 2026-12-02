@@ -4,32 +4,59 @@ using Plots
 
 include("lagrange.jl")
 
+#TODO: "?" ergänzen, auf vollständigkeit prüfen
+# Aus const_map die reinen Float64-Werte ziehen
+a_x_val    = 39.75e-3
+a_z_val    = 57.62e-3
+L_val     = 182e-3
+l_val     = 200e-3
+l_C_val   = 110.00e-3
+m_1_val   = 0.04969528
+m_2_val   = 0.13610617
+m_3_val   = 0.04495043
+m_4_val   = 0.15093197
+m_ges_val = m_1_val + m_2_val + m_3_val + m_4_val
+g_val     = 9.81
+b_x_val = 8.62e-3
+b_z_val = 33.92e-3
+d_x_val = 18.02e-3
+d_z_val = 36.39e-3
+l_S1_val = 92.62e-3
+l_S2_val = ?
+l_S3_val = 91e-3
+l_S4x_val = 50e-3
+l_S4z_val = 40e-3
+J_1_val = 0.00020301
+J_2_val = 0.00040921
+J_3_val = 0.00013499
+k_val = 100
+l_0_val = ?
+
+#TODO: Überprüfen, ob Formeln und Vorzeichen stimmen
+#=
+#Konstanten für Schwerpunkt-/Gelenkkoordinaten
+d_val = sqrt(d_x^2 + d_z^2)
+gam_D_val = atan(d_x/d_z)
+b_val = sqrt(b_x^2 + b_z^2)
+gam_B_val = atan(b_x/b_z)
+l_F_val = sqrt(l^2 + d_x^2)
+gam_F_val = atan(d_x/l)
+=#
+
 # Konstanten bestimmen
-#TODO: auf schwerpunktlängen l_S1 usw. erweitern
+#TODO: Umformen in L => L_val, l => l_val, .....
 const_map = Dict(
-    L => 0.6, l => 0.5, l_C => 0.1,
-    d => 0.2, d_x => 0.15, d_z => 0.13,
-    a_z => 0.8, a_x => 0.1,
-    b => 0.3, b_x => 0.2, b_z => 0.22,
-    l_F => 0.52, gam_F => 0.2, gam_D => 0.3, gam_B => 0.25,
+    L => 182e-3, l => 200e-3, l_C => 110.00e-3,
+    d => ?, d_x => 18.02e-3, d_z => 36.39e-3,
+    a_z => 57.62e-3, a_x => 39.75e-3,
+    b => ?, b_x => 8.62e-3, b_z => 33.92e-3,
+    l_F => ?, gam_F => ?, gam_D => ?, gam_B => ?,
     l_S4x => 0.0, l_S4z => 0.1, l_S2 => 0.25, gam_S2 => 0.1,
-    m_1 => 2.0, m_2 => 3.0, m_3 => 2.5, m_4 => 1.5,
-    J_1 => 0.05, J_2 => 0.08, J_3 => 0.06,
+    l_S1 => -92.62e-3, l_S3 => -91e-3,
+    m_1 => 0.04969528, m_2 => 0.13610617, m_3 => 0.04495043, m_4 => 0.15093197,
+    J_1 => 0.00020301, J_2 => 0.00040921, J_3 => 0.00013499,
     l_0 => 0.25, k => 300.0, g => 9.81
 )
-
-#TODO: auf schwerpunktlängen l_S1 usw. erweitern
-# Aus const_map die reinen Float64-Werte ziehen
-ax_val    = const_map[a_x]
-az_val    = const_map[a_z]
-L_val     = const_map[L]
-l_val     = const_map[l]
-b_val     = const_map[b]
-gam_B_val = const_map[gam_B]
-l_F_val   = const_map[l_F]
-gam_F_val = const_map[gam_F]
-m_ges_val = const_map[m_1] + const_map[m_2] + const_map[m_3] + const_map[m_4]
-g_val     = const_map[g]
 
 #konstanten einsetzen in Gleichungen
 M_q_num             = substitute.(M_q, (const_map,))
