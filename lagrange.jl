@@ -14,7 +14,6 @@ V_2 = m_2*g*(z - l*cos(phi) - l_S2 * cos(b20 + gam_S2))
 V_3 = m_3*g*(z - a_z - l_S3 * cos(b30))
 V_4 = m_4*g*(z - l_S4z)
 
-#FIXME: neue gleichung aus krügers email
 #potentielle Energie (Feder)
 V_F = 1/2 * k * (sqrt((l-l_C)^2 + d^2 - 2*(l-l_C)*d*cos(phi - b20 - gam_D)) - l_0)^2
 
@@ -62,10 +61,10 @@ for i in 1:4
     dL_diff[i] = Symbolics.simplify(differenz)
 end
 
-
 #Vektorfunktion f
 f_vektor = Vector{Any}(undef, length(q))
-f_vektor[1] = Symbolics.simplify(expand(dL_diff[1] - (J_1 + (l^2)*m_2 + (l_S1^2)*m_1)*phiPP - (l*m_2*sin(phi) + l_S1*m_1*sin(phi))*zPP - b20PP*(cos(phi)*cos(b20 + gam_S2) + sin(b20 + gam_S2)*sin(phi))*l*l_S2*m_2))
+#"-M" muss rein, weil es in den Q Vektoren nicht enthalten ist
+f_vektor[1] = Symbolics.simplify(expand(dL_diff[1] - M - (J_1 + (l^2)*m_2 + (l_S1^2)*m_1)*phiPP - (l*m_2*sin(phi) + l_S1*m_1*sin(phi))*zPP - b20PP*(cos(phi)*cos(b20 + gam_S2) + sin(b20 + gam_S2)*sin(phi))*l*l_S2*m_2))
 f_vektor[2] = Symbolics.simplify(expand(dL_diff[2] - zPP * (m_1 + m_2 + m_3 + m_4) - l_S3*b30PP*m_3*sin(b30) - b20PP*l_S2*m_2*sin(b20 + gam_S2) - (l_S1*m_1*sin(phi) + l*m_2*sin(phi))*phiPP))
 f_vektor[3] = Symbolics.simplify(expand(dL_diff[3] - (J_3 + (l_S3^2)*m_3)*b30PP - l_S3*zPP*m_3*sin(b30)))
 f_vektor[4] = Symbolics.simplify(expand(dL_diff[4] - zPP*l_S2*m_2*sin(b20 + gam_S2) - (cos(phi)*cos(b20 + gam_S2) + sin(b20 + gam_S2)*sin(phi))*l*l_S2*m_2*phiPP - b20PP*(J_2 + (l_S2^2)*m_2)))

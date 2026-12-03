@@ -4,8 +4,7 @@ using Plots
 
 include("lagrange.jl")
 
-#TODO: "?" ergänzen, auf vollständigkeit prüfen
-# Aus const_map die reinen Float64-Werte ziehen
+# Parameter eintragen
 a_x_val    = 39.75e-3
 a_z_val    = 57.62e-3
 L_val     = 182e-3
@@ -15,14 +14,12 @@ m_1_val   = 0.04969528
 m_2_val   = 0.13610617
 m_3_val   = 0.04495043
 m_4_val   = 0.15093197
-m_ges_val = m_1_val + m_2_val + m_3_val + m_4_val
 g_val     = 9.81
 b_x_val = 8.62e-3
 b_z_val = 33.92e-3
 d_x_val = 18.02e-3
 d_z_val = 36.39e-3
 l_S1_val = 92.62e-3
-l_S2_val = ?
 l_S3_val = 91e-3
 l_S4x_val = 50e-3
 l_S4z_val = 40e-3
@@ -30,32 +27,50 @@ J_1_val = 0.00020301
 J_2_val = 0.00040921
 J_3_val = 0.00013499
 k_val = 100
-l_0_val = ?
+l_0_val = -0.05
 
-#TODO: Überprüfen, ob Formeln und Vorzeichen stimmen
-#=
+#TODO: Überprüfen, ob Vorzeichen stimmen
 #Konstanten für Schwerpunkt-/Gelenkkoordinaten
-d_val = sqrt(d_x^2 + d_z^2)
-gam_D_val = atan(d_x/d_z)
-b_val = sqrt(b_x^2 + b_z^2)
-gam_B_val = atan(b_x/b_z)
-l_F_val = sqrt(l^2 + d_x^2)
-gam_F_val = atan(d_x/l)
-=#
+d_val = sqrt(d_x_val^2 + d_z_val^2)
+gam_D_val = atan(d_x_val/d_z_val)
+b_val = sqrt(b_x_val^2 + b_z_val^2)
+gam_B_val = atan(b_x_val/b_z_val)
+l_F_val = sqrt(l_val^2 + d_x_val^2)
+gam_F_val = -atan(d_x_val/l_val)
+l_S2_val = sqrt((+13.78e-3)^2 + (42.2e-3)^2)
+gam_S2_val = atan(13.78e-3/42.2e-3)
+
 
 # Konstanten bestimmen
-#TODO: Umformen in L => L_val, l => l_val, .....
+#TODO: Vollständigkeit überprüfen
 const_map = Dict(
-    L => 182e-3, l => 200e-3, l_C => 110.00e-3,
-    d => ?, d_x => 18.02e-3, d_z => 36.39e-3,
-    a_z => 57.62e-3, a_x => 39.75e-3,
-    b => ?, b_x => 8.62e-3, b_z => 33.92e-3,
-    l_F => ?, gam_F => ?, gam_D => ?, gam_B => ?,
-    l_S4x => 0.0, l_S4z => 0.1, l_S2 => 0.25, gam_S2 => 0.1,
-    l_S1 => -92.62e-3, l_S3 => -91e-3,
-    m_1 => 0.04969528, m_2 => 0.13610617, m_3 => 0.04495043, m_4 => 0.15093197,
-    J_1 => 0.00020301, J_2 => 0.00040921, J_3 => 0.00013499,
-    l_0 => 0.25, k => 300.0, g => 9.81
+    a_x => a_x_val,
+    a_z => a_z_val,
+    L => L_val,
+    l => l_val,
+    l_C => l_C_val,
+    m_1 => m_1_val,
+    m_2 => m_2_val,
+    m_3 => m_3_val,
+    m_4 => m_4_val,
+    g => g_val,
+    l_S1 => l_S1_val,
+    l_S2 => l_S2_val,
+    l_S3 => l_S3_val,
+    l_S4x => l_S4x_val,
+    l_S4z => l_S4z_val,
+    J_1 => J_1_val,
+    J_2 => J_2_val,
+    J_3 => J_3_val,
+    k => k_val,
+    l_0 => l_0_val,
+    d => d_val,
+    gam_D => gam_D_val,
+    b => b_val,
+    gam_B => gam_B_val,
+    l_F => l_F_val,
+    gam_F => gam_F_val,
+    gam_S2 => gam_S2_val
 )
 
 #konstanten einsetzen in Gleichungen
@@ -167,7 +182,7 @@ for k in 1:k_abflug
     @NLconstraint(model, g_kontakt_reg(q[1,k], q[2,k], q[3,k], q[4,k]) == 0)
 end
 
-#F_norm[1] = m_ges * erdbeschl_g
+#F_norm[1] = (m_1+m_2+m_3+m_4) * erdbeschl_g
 for k in 2:(N-1)
     if k <= k_abflug #Kontaktphase
         @NLconstraint(model, F_norm[k] >= 0)
@@ -198,6 +213,7 @@ for k in 1:N
     set_upper_bound(M[k], M_max)
 end
 
+#FIXME: die startwerte aus dem solver ergeben keinen sinn
 #Startwerte u.ä. übergeben
 #erzwingt aus startwert phi (in p) andere startwerte z, b30, b20
 function start_kinematik!(F, x, phi_val)
@@ -207,10 +223,12 @@ function start_kinematik!(F, x, phi_val)
     F[3] = g_kontakt_boden_func(q_try)
 end
 
-phi_start = deg2rad(30.0)
+phi_start = -deg2rad(20.0)
 sol = nlsolve((F, x) -> start_kinematik!(F, x, phi_start), [1.0, 0.0, 0.0])
 @show sol.f_converged sol.x_converged sol.residual_norm
 z_start, b30_start, b20_start = sol.zero
+
+println("phi: ", phi_start, " z: ", z_start, " b30: ", b30_start, " b20: ", b20_start)
 
 #übergeben von schätzungswerten für den solver: Startwerte für jeden Zeitschritt + konst. Drehmoment
 for k in 1:N
@@ -239,12 +257,13 @@ end
 @objective(model, Min, sum(0.5 * (M[k]^2 + M[k+1]^2) * dt for k in 1:(N-1)))
 
 optimize!(model)
+#=
 println("Termination status: ", termination_status(model))
 report = primal_feasibility_report(model)
 for (con, viol) in sort(collect(report), by = x -> -x[2])[1:min(8, length(report))]
     println("Verletzung = ", viol, "  |  ", con)
 end
-
+=#
 
 #=
 println("q[:, 2]  = ", value.(q[:, 2]))
@@ -279,5 +298,7 @@ title!(p2, "Momentenverlauf")
 # Beide Plots anzeigen
 plt = plot(p1, p2, layout=(2, 1), size=(800, 600))
 display(plt)
+
+#TODO: Videoausgabe einbringen
 
 println("\nProgrammende\n")
