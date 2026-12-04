@@ -1,6 +1,11 @@
+println("OPTIMIERTE STEUERUNG EINES ROBOTERS: Programmstart")
+
+println("Abhängigkeiten werden geladen...")
 using JuMP, Ipopt
 using NLsolve
 using Plots
+using FFMPEG_jll
+using Luxor
 
 include("lagrange.jl")
 
@@ -232,7 +237,6 @@ sol = nlsolve((F, x) -> start_kinematik!(F, x, z_start), [-1.0, 1.0, 1.0])
 phi_start, b30_start, b20_start = sol.zero
 
 #println("phi: ", phi_start, " z: ", z_start, " b30: ", b30_start, " b20: ", b20_start)
-using Luxor
 skala = 1000
 skalieren(p::Point, s) = Point(p.x * s, p.y * s)
 
@@ -358,6 +362,15 @@ println("F_Bz[2]  = ", value(F_Bz[2]))
 println("F_norm[2]= ", value(F_norm[2]))
 =#
 
+status_optimizer = termination_status(model)
+if status_optimizer == MOI.LOCALLY_SOLVED
+    println("Optimierung erfolgreich!")
+elseif status_optimizer == MOI.ALMOST_LOCALLY_SOLVED
+    println("Optimierung erfolgreich mit leicht gelockerten Toleranzen. Ergebnisse prüfen.")
+else
+    println("Optimierung blieb ohne Erfolg. Ergebnisse nicht brauchbar.")
+end
+
 optimal_M = value.(M)
 optimal_trajectory = value.(q)
 
@@ -465,8 +478,6 @@ for k in 1:n_frames
         line(ecke_LU_k, ecke_LO_k, :stroke)
     finish()
 end
-
-using FFMPEG_jll
 
 fps = 30
 eingabe_muster = joinpath(frame_dir, "frame_%04d.png")

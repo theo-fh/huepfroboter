@@ -1,8 +1,7 @@
-println("OPTIMIERTE STEUERUNG EINES ROBOTERS: Programmstart")
-println("Herleitung der Bewegungsgleichungen läuft...")
-
 using Symbolics
 using Latexify
+
+println("Herleitung der Bewegungsgleichungen läuft...")
 
 #Variablen definieren
 Symbolics.@variables phi, z, b30, b20
