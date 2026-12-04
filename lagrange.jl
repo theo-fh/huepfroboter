@@ -1,3 +1,6 @@
+println("OPTIMIERTE STEUERUNG EINES ROBOTERS: Programmstart")
+println("Herleitung der Bewegungsgleichungen läuft...")
+
 using Symbolics
 using Latexify
 

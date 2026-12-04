@@ -4,6 +4,8 @@ using Plots
 
 include("lagrange.jl")
 
+println("Bewegungsgleichungen aufgestellt. Bedingungen werden Optimizer übergeben...")
+
 # Parameter eintragen
 a_x_val    = 39.75e-3
 a_z_val    = 57.62e-3
@@ -182,7 +184,7 @@ for k in 1:k_abflug
     @NLconstraint(model, g_kontakt_reg(q[1,k], q[2,k], q[3,k], q[4,k]) == 0)
 end
 
-#F_norm[1] = (m_1+m_2+m_3+m_4) * erdbeschl_g
+#F_norm[1] = (m_1+m_2+m_3+m_4) * g_val
 for k in 2:(N-1)
     if k <= k_abflug #Kontaktphase
         @NLconstraint(model, F_norm[k] >= 0)
@@ -213,22 +215,102 @@ for k in 1:N
     set_upper_bound(M[k], M_max)
 end
 
-#FIXME: die startwerte aus dem solver ergeben keinen sinn
+
+println("Anfangswerte werden ausgerechnet...")
 #Startwerte u.ä. übergeben
 #erzwingt aus startwert phi (in p) andere startwerte z, b30, b20
-function start_kinematik!(F, x, phi_val)
-    q_try = [phi_val, x[1], x[2], x[3]]
+function start_kinematik!(F, x, z_val)
+    q_try = [x[1], z_val, x[2], x[3]]
     F[1] = g_flug_x_func(q_try)
     F[2] = g_flug_z_func(q_try)
     F[3] = g_kontakt_boden_func(q_try)
 end
 
-phi_start = -deg2rad(20.0)
-sol = nlsolve((F, x) -> start_kinematik!(F, x, phi_start), [1.0, 0.0, 0.0])
+z_start = 0.3
+sol = nlsolve((F, x) -> start_kinematik!(F, x, z_start), [-1.0, 1.0, 1.0])
 @show sol.f_converged sol.x_converged sol.residual_norm
-z_start, b30_start, b20_start = sol.zero
+phi_start, b30_start, b20_start = sol.zero
 
-println("phi: ", phi_start, " z: ", z_start, " b30: ", b30_start, " b20: ", b20_start)
+#println("phi: ", phi_start, " z: ", z_start, " b30: ", b30_start, " b20: ", b20_start)
+using Luxor
+skala = 1000
+skalieren(p::Point, s) = Point(p.x * s, p.y * s)
+
+println("Bild der Ausgangslage wird erstellt...")
+#Freezeframe vom Start
+
+pfad_anfang = joinpath(@__DIR__, "Bilder", "anfang_skelett.png")
+mkpath(dirname(pfad_anfang))
+@png begin
+
+    background("white")
+    origin(Point(300, 480)) #ursprung, von dem aus gezeichnet wird
+    scale(1, -1) #z-Achse spiegeln
+
+    #Bodenlinie
+    sethue("black")
+    setline(4)
+    line(Point(-250, 0), Point(250, 0), :stroke)
+
+    #wichtige Punkte
+    r_H = Point(0, z_start)
+    r_K = Point(-l_val*sin(phi_start), z_start - l_val*cos(phi_start))
+    r_D = Point(-l_val * sin(phi_start) + d_val * sin(b20_start + gam_D_val), z_start - l_val * cos(phi_start) + d_val * cos(b20_start + gam_D_val))
+    r_F = Point(-l_val * sin(phi_start) - l_F_val * sin(b20_start + gam_F_val), z_start - l_val * cos(phi_start) - l_F_val * cos(b20_start + gam_F_val))
+    r_B2 = Point(-l_val * sin(phi_start) - b_val * sin(b20_start + gam_B_val), z_start - l_val * cos(phi_start) - b_val * cos(b20_start + gam_B_val))
+    r_B3 = Point(-a_x_val - L_val * sin(b30_start), z_start - a_z_val - L_val * cos(b30_start))
+    r_A = Point(-a_x_val, z_start - a_z_val)
+
+    #Punkte hochskalieren
+    r_H = skalieren(r_H, skala)
+    r_K = skalieren(r_K, skala)
+    r_D = skalieren(r_D, skala)
+    r_F = skalieren(r_F, skala)
+    r_B2 = skalieren(r_B2, skala)
+    r_B3 = skalieren(r_B3, skala)
+    r_A = skalieren(r_A, skala)
+
+    #Skelett malen
+    setline(5)
+    line(r_H, r_K, :stroke) #Stab 1
+    line(r_A, r_B3, :stroke) #Stab 3
+    #Wade als Dreieck zwischen Fuß, Spitze D und Gelenk B 
+    line(r_B2, r_D, :stroke)
+    line(r_B2, r_F, :stroke)
+    line(r_F, r_D, :stroke)
+
+    radius_gelenk = 8
+    sethue("white")
+    circle(r_H, radius_gelenk, :fill)
+    circle(r_A, radius_gelenk, :fill)
+    circle(r_B2, radius_gelenk, :fill)
+    circle(r_B3, radius_gelenk, :fill)
+    circle(r_K, radius_gelenk, :fill)
+
+    setline(3)
+    sethue("black")
+    circle(r_H, radius_gelenk, :stroke)
+    circle(r_A, radius_gelenk, :stroke)
+    circle(r_B2, radius_gelenk, :stroke)
+    circle(r_B3, radius_gelenk, :stroke)
+    circle(r_K, radius_gelenk, :stroke)
+    circle(r_D, radius_gelenk, :fill)
+    circle(r_F, radius_gelenk, :fill)
+
+    #Ecktpunkte des Torsos R/L - rechts/links, O/U - oben/unten
+    distanz_torso = 16
+    ecke_LO = Point(r_A.x - distanz_torso, r_H.y + distanz_torso)
+    ecke_RO = Point(r_H.x + distanz_torso, r_H.y + distanz_torso)
+    ecke_RU = Point(r_H.x + distanz_torso, r_A.y - distanz_torso)
+    ecke_LU = Point(r_A.x - distanz_torso, r_A.y - distanz_torso)
+    line(ecke_LO, ecke_RO, :stroke)
+    line(ecke_RO, ecke_RU, :stroke)
+    line(ecke_RU, ecke_LU, :stroke)
+    line(ecke_LU, ecke_LO, :stroke)
+
+end 600 600 pfad_anfang
+
+println("Fertig! Siehe 'Bilder/anfang_skelett.png'")
 
 #übergeben von schätzungswerten für den solver: Startwerte für jeden Zeitschritt + konst. Drehmoment
 for k in 1:N
@@ -243,6 +325,8 @@ end
 @constraint(model, q[:, 1] == [phi_start, z_start, b30_start, b20_start])
 @constraint(model, qP[:, 1] == zeros(4))
 
+
+println("Optimizer startet...")
 #Endwert: Sprunghöhe (muss noch wirklich ausgewählt werden)
 ziel_hoehe = 2.0
 JuMP.@variable(model, z_max)
@@ -279,6 +363,8 @@ optimal_trajectory = value.(q)
 
 t = 0:dt:(N-1)*dt
 
+
+println("Verläufe geplottet...")
 #Plotten: koordinaten
 p1 = plot(t, optimal_trajectory[1, :], label="q₁ (phi)", lw=2)
 plot!(p1, t, optimal_trajectory[2, :], label="q₂ (z)", lw=2)
@@ -299,6 +385,96 @@ title!(p2, "Momentenverlauf")
 plt = plot(p1, p2, layout=(2, 1), size=(800, 600))
 display(plt)
 
-#TODO: Videoausgabe einbringen
 
+println("Video wird erstellt...")
+#Videoausgabe
+#TODO: Drehmoment anzeigen
+n_frames = size(optimal_trajectory, 2)
+frame_dir = joinpath(@__DIR__, "Bilder", "frames")
+out_mp4   = joinpath(@__DIR__, "Bilder", "trajektorie.mp4")
+mkpath(frame_dir)
+
+for k in 1:n_frames
+    phi_k, z_k, b30_k, b20_k = optimal_trajectory[:, k] # ggf. anpassen
+    frame_pfad = joinpath(frame_dir, "frame_$(lpad(k, 4, '0')).png")
+
+    Drawing(600, 600, frame_pfad)
+        background("white")
+        origin(Point(300, 480)) #ursprung, von dem aus gezeichnet wird
+        scale(1, -1) #z-Achse spiegeln
+
+        #Bodenlinie
+        sethue("black")
+        setline(4)
+        line(Point(-250, 0), Point(250, 0), :stroke)
+
+        #wichtige Punkte
+        r_H_k = Point(0, z_k)
+        r_K_k = Point(-l_val*sin(phi_k), z_k - l_val*cos(phi_k))
+        r_D_k = Point(-l_val * sin(phi_k) + d_val * sin(b20_k + gam_D_val), z_k - l_val * cos(phi_k) + d_val * cos(b20_k + gam_D_val))
+        r_F_k = Point(-l_val * sin(phi_k) - l_F_val * sin(b20_k + gam_F_val), z_k - l_val * cos(phi_k) - l_F_val * cos(b20_k + gam_F_val))
+        r_B2_k = Point(-l_val * sin(phi_k) - b_val * sin(b20_k + gam_B_val), z_k - l_val * cos(phi_k) - b_val * cos(b20_k + gam_B_val))
+        r_B3_k = Point(-a_x_val - L_val * sin(b30_k), z_k - a_z_val - L_val * cos(b30_k))
+        r_A_k = Point(-a_x_val, z_k - a_z_val)
+
+        #Punkte hochskalieren
+        r_H_k = skalieren(r_H_k, skala)
+        r_K_k = skalieren(r_K_k, skala)
+        r_D_k = skalieren(r_D_k, skala)
+        r_F_k = skalieren(r_F_k, skala)
+        r_B2_k = skalieren(r_B2_k, skala)
+        r_B3_k = skalieren(r_B3_k, skala)
+        r_A_k = skalieren(r_A_k, skala)
+
+        #Skelett malen
+        setline(5)
+        line(r_H_k, r_K_k, :stroke) #Stab 1
+        line(r_A_k, r_B3_k, :stroke) #Stab 3
+        #Wade als Dreieck zwischen Fuß, Spitze D und Gelenk B 
+        line(r_B2_k, r_D_k, :stroke)
+        line(r_B2_k, r_F_k, :stroke)
+        line(r_F_k, r_D_k, :stroke)
+
+        local radius_gelenk = 8
+        sethue("white")
+        circle(r_H_k, radius_gelenk, :fill)
+        circle(r_A_k, radius_gelenk, :fill)
+        circle(r_B2_k, radius_gelenk, :fill)
+        circle(r_B3_k, radius_gelenk, :fill)
+        circle(r_K_k, radius_gelenk, :fill)
+
+        setline(3)
+        sethue("black")
+        circle(r_H_k, radius_gelenk, :stroke)
+        circle(r_A_k, radius_gelenk, :stroke)
+        circle(r_B2_k, radius_gelenk, :stroke)
+        circle(r_B3_k,radius_gelenk, :stroke)
+        circle(r_K_k, radius_gelenk, :stroke)
+        circle(r_D_k, radius_gelenk, :fill)
+        circle(r_F_k, radius_gelenk, :fill)
+
+        #Ecktpunkte des Torsos R/L - rechts/links, O/U - oben/unten
+        local distanz_torso = 16
+        ecke_LO_k = Point(r_A_k.x - distanz_torso, r_H_k.y + distanz_torso)
+        ecke_RO_k = Point(r_H_k.x + distanz_torso, r_H_k.y + distanz_torso)
+        ecke_RU_k = Point(r_H_k.x + distanz_torso, r_A_k.y - distanz_torso)
+        ecke_LU_k = Point(r_A_k.x - distanz_torso, r_A_k.y - distanz_torso)
+        line(ecke_LO_k, ecke_RO_k, :stroke)
+        line(ecke_RO_k, ecke_RU_k, :stroke)
+        line(ecke_RU_k, ecke_LU_k, :stroke)
+        line(ecke_LU_k, ecke_LO_k, :stroke)
+    finish()
+end
+
+using FFMPEG_jll
+
+fps = 30
+eingabe_muster = joinpath(frame_dir, "frame_%04d.png")
+
+# Variante A: mit FFMPEG_jll (funktioniert ohne manuelle System-Installation von ffmpeg)
+FFMPEG_jll.ffmpeg() do exe
+    run(`$exe -y -loglevel error -framerate $fps -i $eingabe_muster -c:v libx264 -pix_fmt yuv420p $out_mp4`)
+end
+
+println("Fertig! Siehe '", out_mp4, "'")
 println("\nProgrammende\n")
