@@ -104,7 +104,7 @@ V_4 = m_4 * g * r_S4[3]
 V_energie = V_F + V_1 + V_2 + V_3 + V_4
 
 #generalisierte Kraft des Antriebsmoments
-@variables M
+Symbolics.@variables M
 Q_M = [
     M
     0
@@ -113,7 +113,7 @@ Q_M = [
 ]
 
 #Gelenkkräfte einführen
-@variables F_B2x F_B2z F_B3x F_B3z
+Symbolics.@variables F_B2x F_B2z F_B3x F_B3z
 
 F_B2 = [
     F_B2x
@@ -158,7 +158,7 @@ g_kontakt = [
 
 
 #Zusammenhänge zwischen F_B2 und F_B3
-@variables F_Bx F_Bz
+Symbolics.@variables F_Bx F_Bz
 
 subs_B = Dict(
     F_B2x => -F_Bx,
@@ -172,7 +172,7 @@ Q_ZB = Symbolics.simplify.(
 )
 
 #Normalkraft im Bodenkontakt einführen
-@variables F_N
+Symbolics.@variables F_N
 F_fuss = [
     0
     0

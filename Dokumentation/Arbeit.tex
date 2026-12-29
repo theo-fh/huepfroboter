@@ -143,8 +143,8 @@ Daraus entsteht ein endlichdimensionales nichtlineares Optimierungsproblem mit d
 \begin{figure}[H]
 	\centering
 	\captionsetup{justification=centering}
-	\includegraphics[scale=0.5]{Abbildungen/innere_punkte.pdf}
-	\caption{Veranschaulichendes Beispiel zum Verfahren. Quelle: wikipedia.org/wiki/Interior-point\_method}
+	\includegraphics[scale=0.5]{Abbildungen/innere_punkte_betts.png}
+	\caption{Veranschaulichendes Beispiel zum Verfahren. Quelle: muss ich noch richtig zitieren}
 \end{figure}
 
 Durch Diskretisierung mittels direkter Kollokation wird das Lösen des Optimierungsproblems durch das Innere-Punkte-Verfahren möglich. Dies geschieht im Rahmen dieser Arbeit durch ein Julia-Programm und zeichnet sich dadurch aus, dass es der zu minimierenden Zielfunktion Terme wie $-\mu \ln(g(x))$ hinzufügt. $g(x)$ ist hier eine Ungleichheitsnebenbedingung, z.B. $M \leq M_{\mathrm{max}} \to g(x) = M - M_{\mathrm{max}} \leq 0$.
