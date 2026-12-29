@@ -233,8 +233,8 @@ end =#
 M_max = 7.0
 phiP_max = 10.0
 for k in 1:N
-    #TODO: negative Momente wieder erlauben?
-    set_lower_bound(M[k], 0)
+    #TODO: welche Drehmomente erlauben?
+    set_lower_bound(M[k], -M_max)
     set_upper_bound(M[k], M_max)
 
     #Winkelgeschwindigkeit auch einschränken
@@ -242,6 +242,12 @@ for k in 1:N
         set_lower_bound(qP[1,i], -phiP_max)
         set_upper_bound(qP[1,i], phiP_max)
     end
+end
+
+#Drehmomentänderung begrenzen: im Datenblatt des Motors schauen
+dM_max = 15.0 # Nm/s
+for k in 1:(N-1)
+    @constraint(model, -dM_max * dt <= M[k+1] - M[k] <= dM_max * dt)
 end
 
 #= #weitere Nebenbedingungen:
@@ -274,7 +280,11 @@ k_hocke = round(Int, zeit_hocke/dt)
 z_hocke = 0.2 #m
 
 for k in 1:k_hocke
-    z_k = z_start + (k-1)*(z_hocke - z_start)/(k_hocke-1)
+    #lineare Interpolation
+    #z_k = z_start + (k-1)*(z_hocke - z_start)/(k_hocke-1)
+
+    #quadratische Interpolation
+    z_k = z_hocke + (k - k_hocke)^2*(z_start - z_hocke)/(k_hocke)^2
 
     local sol = nlsolve((F, x) -> start_kinematik!(F, x, z_k), [-1.0, 1.0, 1.0])
     phi_k, b30_k, b20_k = sol.zero
@@ -283,8 +293,12 @@ for k in 1:k_hocke
 end
 
 for k in k_hocke+1:k_abflug
-    #interpolieren Anfang → Absprung
-    z_k = z_hocke + (k-k_hocke)*(z_abflug - z_hocke)/(k_abflug-k_hocke)
+    #linear interpolieren Anfang → Absprung
+    # z_k = z_hocke + (k-k_hocke)*(z_abflug - z_hocke)/(k_abflug-k_hocke)
+
+    #quadratisch interpolieren:
+    z_k = z_hocke + (k-k_hocke)^2*(z_abflug-z_hocke)/(k_abflug-k_hocke)^2
+
     #rest der koordinaten lösen
     local sol = nlsolve((F, x) -> start_kinematik!(F, x, z_k), [-1.0, 1.0, 1.0])
     phi_k, b30_k, b20_k = sol.zero
@@ -389,12 +403,21 @@ end 600 600 pfad_anfang
 println("Fertig! Siehe 'Bilder/anfang_skelett.png'") =#
 
 #Schätzwerte für Drehmoment anpassen
-#FIXME: Der geschätzte Drehmomentenverlauf ist sehr unrealistisch. Verhindert wahrscheinlich Konvergenz des Optimizers.
+#FIXME: Geschätzter Momentenverlauf wahrscheinlich unrealistisch
 M_verlauf_guess = zeros(N)
-M_guess_max = 2.0 #Nm
-M_guess_anfang = 0.2 #Nm
-for k in 1:k_abflug
-    global M_verlauf_guess[k] = M_guess_anfang + (M_guess_max-M_guess_anfang)/k_abflug * k
+M_guess_absprung = -2.0 #Nm
+M_guess_hocke = 1.0 #Nm
+M_guess_anfang = 0.0 #Nm
+
+for k in 1:k_hocke
+    #global M_verlauf_guess[k] = M_guess_anfang + (k-1)*(M_guess_hocke - M_guess_anfang)/(k_hocke-1)
+    #besser: zum geschätzten verlauf passen konstante drehmomente
+    M_verlauf_guess[k] = M_guess_hocke
+end
+for k in k_hocke+1:k_abflug
+    #global M_verlauf_guess[k] = M_guess_hocke + (k-k_hocke)*(M_guess_absprung - M_guess_hocke)/(k_abflug-k_hocke)
+    #hier auch konstantes Moment
+    M_verlauf_guess[k] = M_guess_absprung
 end
 
 skala = 1000
@@ -499,10 +522,11 @@ for k in 1:N
         line(Point(M_graph_x, M_ursprung), Point(M_graph_x, M_ursprung + M_max_hoehe), :stroke)
 
         #Drehmoment-Anzeige
-        if M_verhaeltnis >= 0
+        if M_verhaeltnis >= -0.05 #etwas puffer damit es nicht blinkt
             sethue("red")
         else
             sethue("blue")
+            M_verhaeltnis *= -1
         end
 
         punkt_drehmoment = Point(M_graph_x, M_ursprung + M_verhaeltnis * (M_max_hoehe - M_ursprung))
@@ -551,6 +575,39 @@ for k in 1:N
     set_start_value(M[k], M_verlauf_guess[k])
 end
 
+# aus diesen Werten Schätzungswerte für qP und qPP
+qP_guess  = zeros(4, N)
+qPP_guess = zeros(4, N)
+
+# geschätzte Geschwindigkeiten aus q_verlauf_guess
+for k in 1:N, i in 1:4
+    if k == 1
+        qP_guess[i, k] = (q_verlauf_guess[i, 2] - q_verlauf_guess[i, 1]) / dt
+    elseif k == N
+        qP_guess[i, k] = (q_verlauf_guess[i, N] - q_verlauf_guess[i, N-1]) / dt
+    else
+        qP_guess[i, k] = (q_verlauf_guess[i, k+1] - q_verlauf_guess[i, k-1]) / (2 * dt)
+    end
+end
+
+# geschätzte Beschleunigungen aus qP_guess
+for k in 1:N, i in 1:4
+    if k == 1
+        qPP_guess[i, k] = (qP_guess[i, 2] - qP_guess[i, 1]) / dt
+    elseif k == N
+        qPP_guess[i, k] = (qP_guess[i, N] - qP_guess[i, N-1]) / dt
+    else
+        qPP_guess[i, k] = (qP_guess[i, k+1] - qP_guess[i, k-1]) / (2 * dt)
+    end
+end
+
+# Startwerte für qP und qPP an JuMP übergeben
+for k in 1:N, i in 1:4
+    set_start_value(q[i, k],   q_verlauf_guess[i, k])
+    set_start_value(qP[i, k],  qP_guess[i, k])
+    set_start_value(qPP[i, k], qPP_guess[i, k])
+end
+
 #Startwerte für Koord. und Geschw. übergeben
 @constraint(model, q[:, 1] == [phi_start, z_start, b30_start, b20_start])
 @constraint(model, qP[:, 1] == zeros(4))
@@ -568,11 +625,11 @@ end
 
 #Zeitpunkt der maximalen Flughöhe abschätzen (zP = 0):
 t_max = sqrt(2*(ziel_hoehe - 2*l_val)/g_val) #2*l_val als Höhe bei voll ausgestrecktem Bein (beim Absprung)
-k_hochpunkt = round(Int,t_max/dt)
+k_hochpunkt = k_abflug + round(Int,t_max/dt)
 
 @constraint(model, q[2, k_hochpunkt] >= ziel_hoehe)
 
-#Probe: Drehmoment null nach Abflug
+# erleichtert den Rechenaufwand des Optimizers: Drehmoment null nach Abflug
 @constraint(model, M[k_abflug+1:N] == 0)
 #Zielfunktion J: Energieminimierung
 @objective(model, Min, sum(0.5 * (M[k]^2 + M[k+1]^2) * dt for k in 1:(N-1)))
@@ -601,7 +658,7 @@ println("Verläufe geplottet...")
 
 #Plotten: koordinaten
 t = 0:dt:(N-1)*dt
-p1 = plot(t, optimal_trajectory[1, :], label="q₁ (phi)", lw=2, ylims=(-5, 5))
+p1 = plot(t, optimal_trajectory[1, :], label="q₁ (phi)", lw=2)
 plot!(p1, t, optimal_trajectory[2, :], label="q₂ (z)", lw=2)
 plot!(p1, t, optimal_trajectory[3, :], label="q₃ (b30)", lw=2)
 plot!(p1, t, optimal_trajectory[4, :], label="q₄ (b20)", lw=2)
@@ -610,7 +667,8 @@ ylabel!(p1, "Koordinaten [rad / m]")
 title!(p1, "Optimale Trajektorie")
 
 #Plotten: Drehmomentverlauf M
-p2 = plot(t, optimal_M, label="M", lw=2, color=:crimson)
+p2 = plot(t, optimal_M, label="M (optimiert)", lw=2, color=:crimson)
+plot!(p2, t, M_verlauf_guess, label="M (Schätzung)", lw=2, ls=:dash, color=:gray)
 vline!(p2, [abflug_zeit], label="Abflug", ls=:dash, color=:black)
 xlabel!(p2, "Zeit t [s]")
 ylabel!(p2, "Drehmoment M [Nm]")
@@ -719,6 +777,7 @@ for k in 1:N
             sethue("red")
         else
             sethue("blue")
+            M_verhaeltnis *= -1
         end
 
         punkt_drehmoment = Point(M_graph_x, M_ursprung + M_verhaeltnis * (M_max_hoehe - M_ursprung))
@@ -730,7 +789,6 @@ end
 fps = round(Int,1/dt)
 eingabe_muster = joinpath(frame_dir, "frame_%04d.png")
 
-# Variante A: mit FFMPEG_jll (funktioniert ohne manuelle System-Installation von ffmpeg)
 FFMPEG_jll.ffmpeg() do exe
     run(`$exe -y -loglevel error -framerate $fps -i $eingabe_muster -c:v libx264 -pix_fmt yuv420p $out_mp4`)
 end
