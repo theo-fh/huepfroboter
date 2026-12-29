@@ -36,7 +36,6 @@ J_3_val = 0.00013499
 k_val = 100
 l_0_val = -0.05
 
-#TODO: Überprüfen, ob Vorzeichen stimmen
 #Konstanten für Schwerpunkt-/Gelenkkoordinaten
 d_val = sqrt(d_x_val^2 + d_z_val^2)
 gam_D_val = atan(d_x_val/d_z_val)
@@ -121,7 +120,7 @@ dyn_kontakt(x1, x2, x3, x4, x5, x6, x7, x8,
 
 #Ipopt-Modell bauen
 model = Model(Ipopt.Optimizer)
-set_attribute(model, "max_iter", 1000)
+set_attribute(model, "max_iter", 500)
 
 laufzeit = 1.6 #s
 N = 100  # Anzahl Zeitschritte
@@ -261,13 +260,13 @@ function start_kinematik!(F, x, z_val)
 end
 
 z_start = 0.3
-#= sol = nlsolve((F, x) -> start_kinematik!(F, x, z_start), [-1.0, 1.0, 1.0])
-phi_start, b30_start, b20_start = sol.zero =#
+sol = nlsolve((F, x) -> start_kinematik!(F, x, z_start), [-1.0, 1.0, 1.0])
+phi_start, b30_start, b20_start = sol.zero
 
 q_verlauf_guess = zeros(4,N)
 
 abflug_resthöhe = 0.03 #wie viel dem Roboter noch zur maximalen Ausstreckung der Beine beim Abflug fehlt
-z_abflug = 2*l_val - abflug_resthöhe # TODO: gucken, ob angepasste Absprunghöhe hilft
+z_abflug = 2*l_val - abflug_resthöhe 
 
 #zeitpunkt, wo der roboter am tiefsten ist
 zeit_hocke = 0.8 #s
@@ -293,7 +292,6 @@ for k in k_hocke+1:k_abflug
     q_verlauf_guess[:, k] = [phi_k, z_k, b30_k, b20_k]
 end
 
-#TODO: bessere Schätzung der Verläufe von M und q übergeben - Solver konvergiert nicht
 #Trajektorie für z hervorsagen (Modell: ganzes Bein ist starr)
 #Startgeschwindigkeit, um nach diesem Modell Zielhöhe zu erreichen
 ziel_hoehe = 0.5 #m
@@ -389,6 +387,19 @@ mkpath(dirname(pfad_anfang))
 end 600 600 pfad_anfang
 
 println("Fertig! Siehe 'Bilder/anfang_skelett.png'") =#
+
+#Schätzwerte für Drehmoment anpassen
+#FIXME: Der geschätzte Drehmomentenverlauf ist sehr unrealistisch. Verhindert wahrscheinlich Konvergenz des Optimizers.
+M_verlauf_guess = zeros(N)
+M_guess_max = 2.0 #Nm
+M_guess_anfang = 0.2 #Nm
+for k in 1:k_abflug
+    global M_verlauf_guess[k] = M_guess_anfang + (M_guess_max-M_guess_anfang)/k_abflug * k
+end
+
+skala = 1000
+skalieren(p::Point, s) = Point(p.x * s, p.y * s)
+
 println("Video der geratenen Trajektorie wird erstellt...")
 #Videoausgabe
 #TODO: Videoausgabe als Funktion
@@ -402,6 +413,8 @@ for k in 1:N
     z_k = q_verlauf_guess[2, k]
     b30_k = q_verlauf_guess[3, k]
     b20_k = q_verlauf_guess[4, k]
+
+    local M_verhaeltnis = M_verlauf_guess[k]/M_guess_max
 
     frame_pfad = joinpath(frame_dir_guess, "frame_$(lpad(k, 4, '0')).png")
 
@@ -470,6 +483,31 @@ for k in 1:N
         line(ecke_RO_k, ecke_RU_k, :stroke)
         line(ecke_RU_k, ecke_LU_k, :stroke)
         line(ecke_LU_k, ecke_LO_k, :stroke)
+
+
+        local radius_M = 6 #üx
+
+        local M_ursprung = 20 # px
+        local M_max_hoehe = 400
+        local M_graph_x = -200
+
+        sethue("gray")
+        setline(1)
+        local laenge_M_linie = 5 # px
+        line(Point(M_graph_x - laenge_M_linie, M_ursprung), Point(M_graph_x + laenge_M_linie, M_ursprung), :stroke)
+        line(Point(M_graph_x - laenge_M_linie, M_ursprung + M_max_hoehe), Point(M_graph_x + laenge_M_linie, M_ursprung + M_max_hoehe), :stroke)
+        line(Point(M_graph_x, M_ursprung), Point(M_graph_x, M_ursprung + M_max_hoehe), :stroke)
+
+        #Drehmoment-Anzeige
+        if M_verhaeltnis >= 0
+            sethue("red")
+        else
+            sethue("blue")
+        end
+
+        punkt_drehmoment = Point(M_graph_x, M_ursprung + M_verhaeltnis * (M_max_hoehe - M_ursprung))
+        circle(punkt_drehmoment, radius_M, :fill)
+
     finish()
 end
 
@@ -480,15 +518,6 @@ FFMPEG_jll.ffmpeg() do exe
     run(`$exe -y -loglevel error -framerate $fps -i $eingabe_muster_guess -c:v libx264 -pix_fmt yuv420p $out_mp4_guess`)
 end
 println("Fertig! Siehe '", out_mp4_guess, "'")
-
-#Schätzwerte für Drehmoment anpassen
-M_verlauf_guess = zeros(N)
-M_guess_max = 2.0 #Nm
-M_guess_anfang = 0.2 #Nm
-for k in 1:k_abflug
-    global M_verlauf_guess[k] = M_guess_anfang + (M_guess_max-M_guess_anfang)/k_abflug * k
-end
-
 
 t_plot = (0:N-1) .* dt
 
@@ -595,7 +624,7 @@ println("Maximal erreichte Höhe: ", maximum(optimal_trajectory[2, :]), " m.")
 
 println("Video wird erstellt...")
 #Videoausgabe
-#TODO: Drehmoment anzeigen
+#TODO: Video beschriften (für Präsentation)
 n_frames = size(optimal_trajectory, 2)
 frame_dir = joinpath(@__DIR__, "Bilder", "frames")
 out_mp4   = joinpath(@__DIR__, "Bilder", "trajektorie.mp4")
@@ -604,6 +633,7 @@ mkpath(frame_dir)
 for k in 1:N
     phi_k, z_k, b30_k, b20_k = optimal_trajectory[:, k] # ggf. anpassen
     frame_pfad = joinpath(frame_dir, "frame_$(lpad(k, 4, '0')).png")
+    local M_verhaeltnis = optimal_M[k]/M_max
 
     Drawing(600, 600, frame_pfad)
         background("white")
@@ -670,6 +700,30 @@ for k in 1:N
         line(ecke_RO_k, ecke_RU_k, :stroke)
         line(ecke_RU_k, ecke_LU_k, :stroke)
         line(ecke_LU_k, ecke_LO_k, :stroke)
+
+        local radius_M = 6 #üx
+
+        local M_ursprung = 20 # px
+        local M_max_hoehe = 400
+        local M_graph_x = -200
+
+        sethue("gray")
+        setline(1)
+        local laenge_M_linie = 5 # px
+        line(Point(M_graph_x - laenge_M_linie, M_ursprung), Point(M_graph_x + laenge_M_linie, M_ursprung), :stroke)
+        line(Point(M_graph_x - laenge_M_linie, M_ursprung + M_max_hoehe), Point(M_graph_x + laenge_M_linie, M_ursprung + M_max_hoehe), :stroke)
+        line(Point(M_graph_x, M_ursprung), Point(M_graph_x, M_ursprung + M_max_hoehe), :stroke)
+
+        #Drehmoment-Anzeige
+        if M_verhaeltnis >= 0
+            sethue("red")
+        else
+            sethue("blue")
+        end
+
+        punkt_drehmoment = Point(M_graph_x, M_ursprung + M_verhaeltnis * (M_max_hoehe - M_ursprung))
+        circle(punkt_drehmoment, radius_M, :fill)
+        
     finish()
 end
 

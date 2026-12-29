@@ -6,3 +6,5 @@ Bilder/*
 !Dokumentation/Abbildungen/
 
 lagrange_kgr.jl
+optimierung.jl
+
