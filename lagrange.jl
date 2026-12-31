@@ -228,3 +228,12 @@ RS_zustand_kontakt = [
     qP
     kontakt_vektor
 ]
+
+#für Schätzen der Normalkraft:
+#Schwerpunkt des gesamten Beins
+z_S = 1/(m_1+m_2+m_3+m_4)*(m_1*r_S1[3]+m_2*r_S2[3]+m_3*r_S3[3]+m_4*r_S4[3])
+z_SP = dot(Symbolics.gradient(z_S,q),qP)
+z_SPP = dot(Symbolics.gradient(z_SP,q),qP) + dot(Symbolics.gradient(z_SP,qP),qPP)
+
+#Normalkraft
+F_N_formel = Symbolics.simplify((m_1+m_2+m_3+m_4)*(z_SPP + g))

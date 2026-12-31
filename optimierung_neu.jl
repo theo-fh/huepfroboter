@@ -1,5 +1,7 @@
 println("OPTIMIERTE STEUERUNG EINES ROBOTERS: Programmstart")
 
+println("z bei 0.5s: ", optimal_trajectory[2, round(Int, 0.5/dt)])
+
 println("Abhängigkeiten werden geladen...")
 using JuMP, Ipopt
 using NLsolve
@@ -89,6 +91,7 @@ RS_kontakt_num = substitute.(RS_zustand_kontakt, (const_map,))
 g_flug_x_num        = substitute(g_flug[1], const_map)
 g_flug_z_num        = substitute(g_flug[2], const_map)
 g_kontakt_boden_num = substitute(g_kontakt[3], const_map)
+F_N_num             = substitute(F_N_formel, const_map)
 
 # Residuum-Vektoren der Länge 8
 res_flug_vec    = Symbolics.simplify.(K_num * xP_sym - RS_flug_num)
@@ -100,7 +103,7 @@ res_kontakt_oop, _ = Symbolics.build_function(res_kontakt_vec, x_sym, xP_sym, [M
 g_flug_x_func        = Symbolics.build_function(g_flug_x_num, q, expression = Val{false})
 g_flug_z_func        = Symbolics.build_function(g_flug_z_num, q, expression = Val{false})
 g_kontakt_boden_func = Symbolics.build_function(g_kontakt_boden_num, q, expression = Val{false})
-
+F_N_func             = Symbolics.build_function(F_N_num, q, qP, qPP, expression = Val{false})
 
 # Wrapper für JuMP (gibt Vektor der Länge 8 zurück)
 #notwendig, da JuMP nur Skalare entgegen nehmen kann, keine Vektoren wie in res_..._oop
@@ -120,8 +123,12 @@ dyn_kontakt(x1, x2, x3, x4, x5, x6, x7, x8,
 
 #Ipopt-Modell bauen
 model = Model(Ipopt.Optimizer)
-set_attribute(model, "max_iter", 500)
-
+set_attribute(model, "max_iter", 10000)
+set_attribute(model, "constr_viol_tol", 1e-3)
+set_attribute(model, "tol", 1e-4)
+set_attribute(model, "acceptable_tol", 1e-3)
+set_attribute(model, "acceptable_constr_viol_tol", 5e-3)
+set_attribute(model, "nlp_scaling_method", "gradient-based")
 laufzeit = 1.6 #s
 N = 100  # Anzahl Zeitschritte
 dt = laufzeit/N # Zeitschrittgröße
@@ -209,31 +216,29 @@ for k in 1:N
     JuMP.@constraint(model, g_flug_z_op(q[1,k], q[2,k], q[3,k], q[4,k]) == 0)
 end
 
-for k in 1:k_abflug
+for k in 1:k_abflug-1
     JuMP.@constraint(model, g_kontakt_op(q[1,k], q[2,k], q[3,k], q[4,k]) == 0)
 end
 
-#
+#FIXME: Dirac-Impuls bei F_N kurz vor dem Absprung
+#Normalkraft
 for k in 2:(N-1)
     if k < k_abflug #Kontaktphase
         @constraint(model, F_N[k] >= 0)
+        # ändert nichts:
+        #@constraint(model, F_N[k] == F_N_func(q[:,k], qP[:,k], qPP[:,k]))
     else #Flugphase
-        @constraint(model, F_N[k] == 0)
+        #TODO: untersuchen, ob F_N==0 im Flug hilft (wird in Dynamik nicht mehr aufgegriffen)
+        #Den constraint rauszukommentieren bringt mich auf jeden Fall näher an das Optimum
+        #@constraint(model, F_N[k] == 0)
     end
 end
-
-#= #z soll im Absprung nach oben gehen
-min_flugzeit = 0.1 #s - so lang soll z mind. steigen
-for k in k_abflug:k_abflug+Int(min_flugzeit/dt)
-    @constraint(model, qP[2,k] >= 0)
-end =#
 
 
 #Drehmoment einschränken
 M_max = 7.0
 phiP_max = 10.0
 for k in 1:N
-    #TODO: welche Drehmomente erlauben?
     set_lower_bound(M[k], -M_max)
     set_upper_bound(M[k], M_max)
 
@@ -250,11 +255,6 @@ for k in 1:(N-1)
     @constraint(model, -dM_max * dt <= M[k+1] - M[k] <= dM_max * dt)
 end
 
-#= #weitere Nebenbedingungen:
-for k in 1:k_abflug
-    @constraint(model, q[4,k] <= pi/2)
-end =#
-
 println("Anfangswerte werden ausgerechnet...")
 #Startwerte u.ä. übergeben
 #erzwingt aus startwert phi (in p) andere startwerte z, b30, b20
@@ -265,7 +265,7 @@ function start_kinematik!(F, x, z_val)
     F[3] = g_kontakt_boden_func(q_try)
 end
 
-z_start = 0.3
+z_start = 0.271 #dort bleibt der Roboter scheinbar bei M=0 stehen
 sol = nlsolve((F, x) -> start_kinematik!(F, x, z_start), [-1.0, 1.0, 1.0])
 phi_start, b30_start, b20_start = sol.zero
 
@@ -309,8 +309,7 @@ end
 #Trajektorie für z hervorsagen (Modell: ganzes Bein ist starr)
 #Startgeschwindigkeit, um nach diesem Modell Zielhöhe zu erreichen
 ziel_hoehe = 0.5 #m
-puffer_zielhoehe = 0.1 #m - könnte helfen, die Zielhöhe wirklich zu erreichen
-v_0_start = sqrt(2*g_val*(ziel_hoehe + puffer_zielhoehe - z_abflug)) #2*l anstatt z_start
+v_0_start = sqrt(2*g_val*(ziel_hoehe - z_abflug)) #2*l anstatt z_start
 
 q_guess_abflug = q_verlauf_guess[:, k_abflug]
 
@@ -319,91 +318,7 @@ for k in k_abflug+1:N
     q_verlauf_guess[2, k] = -1/2 * g_val * ((k-k_abflug) * dt)^2 + v_0_start * (k-k_abflug) * dt + z_abflug
 end
 
-
-#phi_start, b30_start, b20_start = sol.zero
-#println("phi: ", phi_start, " z: ", z_start, " b30: ", b30_start, " b20: ", b20_start)
-
-
-#= println("Bild der Ausgangslage wird erstellt...")
-#Freezeframe vom Start
-
-skala = 1000
-skalieren(p::Point, s) = Point(p.x * s, p.y * s)
-pfad_anfang = joinpath(@__DIR__, "Bilder", "anfang_skelett.png")
-mkpath(dirname(pfad_anfang))
-@png begin
-
-    background("white")
-    origin(Point(300, 480)) #ursprung, von dem aus gezeichnet wird
-    scale(1, -1) #z-Achse spiegeln
-
-    #Bodenlinie
-    sethue("black")
-    setline(4)
-    line(Point(-250, 0), Point(250, 0), :stroke)
-
-    #wichtige Punkte
-    r_H = Point(0, z_start)
-    r_K = Point(-l_val*sin(phi_start), z_start - l_val*cos(phi_start))
-    r_D = Point(-l_val * sin(phi_start) + d_val * sin(b20_start + gam_D_val), z_start - l_val * cos(phi_start) + d_val * cos(b20_start + gam_D_val))
-    r_F = Point(-l_val * sin(phi_start) - l_F_val * sin(b20_start + gam_F_val), z_start - l_val * cos(phi_start) - l_F_val * cos(b20_start + gam_F_val))
-    r_B2 = Point(-l_val * sin(phi_start) - b_val * sin(b20_start + gam_B_val), z_start - l_val * cos(phi_start) - b_val * cos(b20_start + gam_B_val))
-    r_B3 = Point(-a_x_val - L_val * sin(b30_start), z_start - a_z_val - L_val * cos(b30_start))
-    r_A = Point(-a_x_val, z_start - a_z_val)
-
-    #Punkte hochskalieren
-    r_H = skalieren(r_H, skala)
-    r_K = skalieren(r_K, skala)
-    r_D = skalieren(r_D, skala)
-    r_F = skalieren(r_F, skala)
-    r_B2 = skalieren(r_B2, skala)
-    r_B3 = skalieren(r_B3, skala)
-    r_A = skalieren(r_A, skala)
-
-    #Skelett malen
-    setline(5)
-    line(r_H, r_K, :stroke) #Stab 1
-    line(r_A, r_B3, :stroke) #Stab 3
-    #Wade als Dreieck zwischen Fuß, Spitze D und Gelenk B 
-    line(r_B2, r_D, :stroke)
-    line(r_B2, r_F, :stroke)
-    line(r_F, r_D, :stroke)
-
-    radius_gelenk = 8
-    sethue("white")
-    circle(r_H, radius_gelenk, :fill)
-    circle(r_A, radius_gelenk, :fill)
-    circle(r_B2, radius_gelenk, :fill)
-    circle(r_B3, radius_gelenk, :fill)
-    circle(r_K, radius_gelenk, :fill)
-
-    setline(3)
-    sethue("black")
-    circle(r_H, radius_gelenk, :stroke)
-    circle(r_A, radius_gelenk, :stroke)
-    circle(r_B2, radius_gelenk, :stroke)
-    circle(r_B3, radius_gelenk, :stroke)
-    circle(r_K, radius_gelenk, :stroke)
-    circle(r_D, radius_gelenk, :fill)
-    circle(r_F, radius_gelenk, :fill)
-
-    #Ecktpunkte des Torsos R/L - rechts/links, O/U - oben/unten
-    distanz_torso = 16
-    ecke_LO = Point(r_A.x - distanz_torso, r_H.y + distanz_torso)
-    ecke_RO = Point(r_H.x + distanz_torso, r_H.y + distanz_torso)
-    ecke_RU = Point(r_H.x + distanz_torso, r_A.y - distanz_torso)
-    ecke_LU = Point(r_A.x - distanz_torso, r_A.y - distanz_torso)
-    line(ecke_LO, ecke_RO, :stroke)
-    line(ecke_RO, ecke_RU, :stroke)
-    line(ecke_RU, ecke_LU, :stroke)
-    line(ecke_LU, ecke_LO, :stroke)
-
-end 600 600 pfad_anfang
-
-println("Fertig! Siehe 'Bilder/anfang_skelett.png'") =#
-
 #Schätzwerte für Drehmoment anpassen
-#FIXME: Geschätzter Momentenverlauf wahrscheinlich unrealistisch
 M_verlauf_guess = zeros(N)
 M_guess_absprung = -2.0 #Nm
 M_guess_hocke = 1.0 #Nm
@@ -419,6 +334,9 @@ for k in k_hocke+1:k_abflug
     #hier auch konstantes Moment
     M_verlauf_guess[k] = M_guess_absprung
 end
+for k in k_abflug+1:N
+    M_verlauf_guess[k] = -1
+end
 
 skala = 1000
 skalieren(p::Point, s) = Point(p.x * s, p.y * s)
@@ -431,13 +349,25 @@ frame_dir_guess = joinpath(@__DIR__, "Bilder", "frames_guess")
 out_mp4_guess   = joinpath(@__DIR__, "Bilder", "trajektorie_guess.mp4")
 mkpath(frame_dir_guess)
 
+M_guess_max = maximum(M_verlauf_guess)
+M_guess_min = minimum(M_verlauf_guess)
+
+#M_guess_max ist Maximum des Betrags von M
+if -M_guess_min > M_guess_max
+    M_guess_max = -M_guess_min
+end
+
 for k in 1:N
     phi_k = q_verlauf_guess[1, k]
     z_k = q_verlauf_guess[2, k]
     b30_k = q_verlauf_guess[3, k]
     b20_k = q_verlauf_guess[4, k]
 
-    local M_verhaeltnis = M_verlauf_guess[k]/M_guess_max
+    if M_guess_max != 0
+        local M_verhaeltnis = M_verlauf_guess[k]/M_guess_max
+    else
+        local M_verhaeltnis = 0
+    end
 
     frame_pfad = joinpath(frame_dir_guess, "frame_$(lpad(k, 4, '0')).png")
 
@@ -543,29 +473,6 @@ FFMPEG_jll.ffmpeg() do exe
 end
 println("Fertig! Siehe '", out_mp4_guess, "'")
 
-t_plot = (0:N-1) .* dt
-
-trajektorie_guess_plt = plot(
-    t_plot, q_verlauf_guess[2, :];
-    xlabel = "Zeit t [s]",
-    ylabel = "Höhe z [m]",
-    title = "Geschätzte Trajektorie bis Zielhöhe $(ziel_hoehe) m",
-    label = "z_trajektorie_start",
-    lw = 2
-)
-
-drehmoment_guess_plt = plot(
-    t_plot, M_verlauf_guess;
-    xlabel = "Zeit t [s]",
-    ylabel = "Drehmoment M [Nm]",
-    title = "Optimaler Momentenverlauf, Schätzung",
-    label = "z_trajektorie_start",
-    lw = 2
-)
-
-plt_guess = plot(trajektorie_guess_plt, drehmoment_guess_plt, layout=(2, 1), size=(800, 600))
-display(plt_guess)
-
 #übergeben von schätzungswerten für den solver: Startwerte für jeden Zeitschritt + konst. Drehmoment
 for k in 1:N
     set_start_value(q[1, k], q_verlauf_guess[1, k]) 
@@ -601,12 +508,64 @@ for k in 1:N, i in 1:4
     end
 end
 
+#Normalkraft schätzen
+F_N_guess = zeros(N)
+for k in 1:k_abflug-1
+    global F_N_guess[k] = F_N_func(q_verlauf_guess[:, k], qP_guess[:, k], qPP_guess[:, k])
+end
+for k in k_abflug:N
+    global F_N_guess[k] = 0
+end
+
 # Startwerte für qP und qPP an JuMP übergeben
 for k in 1:N, i in 1:4
     set_start_value(q[i, k],   q_verlauf_guess[i, k])
     set_start_value(qP[i, k],  qP_guess[i, k])
     set_start_value(qPP[i, k], qPP_guess[i, k])
 end
+
+#Schätzwerte für Normalkraft übergeben
+for k in 1:N
+    set_start_value(F_N[k], F_N_guess[k])
+end
+
+t_plot = (0:N-1) .* dt
+
+trajektorie_guess_plt = plot(
+    t_plot, q_verlauf_guess[2, :];
+    xlabel = "Zeit t [s]",
+    ylabel = "Höhe z [m]",
+    title = "Geschätzte Trajektorie bis Zielhöhe $(ziel_hoehe) m",
+    label = "z_trajektorie_start",
+    lw = 2
+)
+
+drehmoment_guess_plt = plot(
+    t_plot, M_verlauf_guess;
+    xlabel = "Zeit t [s]",
+    ylabel = "Drehmoment M [Nm]",
+    title = "Optimaler Momentenverlauf, Schätzung",
+    label = "z_trajektorie_start",
+    lw = 2
+)
+
+normalkraft_guess_plt = plot(
+    t_plot, F_N_guess;
+    xlabel = "Zeit t [s]",
+    ylabel = "Normalkraft F_N [N]",
+    title = "Normalkraftverlauf, Schätzung",
+    label = "F_N_start",
+    lw = 2
+)
+
+plt_guess = plot(
+    trajektorie_guess_plt, 
+    drehmoment_guess_plt, 
+    normalkraft_guess_plt, 
+    layout = (3, 1), 
+    size = (800, 900)
+)
+display(plt_guess)
 
 #Startwerte für Koord. und Geschw. übergeben
 @constraint(model, q[:, 1] == [phi_start, z_start, b30_start, b20_start])
@@ -617,12 +576,6 @@ println("Optimizer startet...")
 #Endwert: Sprunghöhe (muss noch wirklich ausgewählt werden)
 JuMP.@variable(model, z_max)
 
-#= #setzt z_max höher als die eigentliche max. Höhe
-for k in k_abflug:N
-    @constraint(model, z_max >= q[2, k])
-end
-@constraint(model, z_max >= ziel_hoehe) =#
-
 #Zeitpunkt der maximalen Flughöhe abschätzen (zP = 0):
 t_max = sqrt(2*(ziel_hoehe - 2*l_val)/g_val) #2*l_val als Höhe bei voll ausgestrecktem Bein (beim Absprung)
 k_hochpunkt = k_abflug + round(Int,t_max/dt)
@@ -630,7 +583,12 @@ k_hochpunkt = k_abflug + round(Int,t_max/dt)
 @constraint(model, q[2, k_hochpunkt] >= ziel_hoehe)
 
 # erleichtert den Rechenaufwand des Optimizers: Drehmoment null nach Abflug
-@constraint(model, M[k_abflug+1:N] == 0)
+M_vor_absprung = 2 #Nm - Schätzen
+moment_zeitzugabe = M_vor_absprung/dM_max #Änderungsrate von M ist begrenzt → etwas extra Zeit geben, bis M auf den 
+moment_framezugabe = round(Int,moment_zeitzugabe/dt)
+#moment_framezugabe = 1
+#TODO: constraint M==0 nach absprung nötig?
+#@constraint(model, M[k_abflug+moment_framezugabe:N] == 0)
 #Zielfunktion J: Energieminimierung
 @objective(model, Min, sum(0.5 * (M[k]^2 + M[k+1]^2) * dt for k in 1:(N-1)))
 
@@ -653,6 +611,7 @@ end
 
 optimal_M = value.(M)
 optimal_trajectory = value.(q)
+optimal_F_N = value(F_N)
 
 println("Verläufe geplottet...")
 
@@ -668,14 +627,19 @@ title!(p1, "Optimale Trajektorie")
 
 #Plotten: Drehmomentverlauf M
 p2 = plot(t, optimal_M, label="M (optimiert)", lw=2, color=:crimson)
-plot!(p2, t, M_verlauf_guess, label="M (Schätzung)", lw=2, ls=:dash, color=:gray)
+plot!(p2, t, M_verlauf_guess, label = "M (geschätzt)", lw=2, color=:gray)
 vline!(p2, [abflug_zeit], label="Abflug", ls=:dash, color=:black)
 xlabel!(p2, "Zeit t [s]")
 ylabel!(p2, "Drehmoment M [Nm]")
 title!(p2, "Momentenverlauf")
 
+p3 = plot(t, optimal_F_N, label="F_N", lw=2, color=:green)
+vline!(p3, [abflug_zeit], label="Abflug", ls=:dash, color=:black)
+ylabel!(p3, "Kraft F_N [N]")
+title!(p3, "Normalkraftverlauf am Fuß")
+
 # Beide Plots anzeigen
-plt = plot(p1, p2, layout=(2, 1), size=(800, 600))
+plt = plot(p1, p3, p2, layout=(3, 1), size=(800, 900))
 display(plt)
 
 println("Maximal erreichte Höhe: ", maximum(optimal_trajectory[2, :]), " m.")
@@ -691,7 +655,11 @@ mkpath(frame_dir)
 for k in 1:N
     phi_k, z_k, b30_k, b20_k = optimal_trajectory[:, k] # ggf. anpassen
     frame_pfad = joinpath(frame_dir, "frame_$(lpad(k, 4, '0')).png")
-    local M_verhaeltnis = optimal_M[k]/M_max
+    if M_max != 0
+        local M_verhaeltnis = optimal_M[k]/M_max
+    else
+        local M_verhaeltnis = 0
+    end
 
     Drawing(600, 600, frame_pfad)
         background("white")
